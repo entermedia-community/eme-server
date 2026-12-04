@@ -35,6 +35,7 @@ if [[ "$INSTANCE" = "localhost" ]]; then
     fi
     DEBUG_COMMAND="workbench.action.debug.start"
   else
+    #MODE=restart
     # No debug session yet, so start one instead
     [[ $RUNNING -eq 1 ]] || exec "$SCRIPT_DIR/start.sh"
     DEBUG_COMMAND="workbench.action.debug.restart"
@@ -55,17 +56,11 @@ else
   if [[ "$MODE" = "start" ]]; then
     sudo docker start ${INSTANCE}
   else
+    #MODE=restart
     sudo docker stop -t 60 $INSTANCE && sudo docker start $INSTANCE
   fi
 
-  #if OPENCODE_ENABLED is true, additional logic could be added here
-  if [[ "$OPENCODE_ENABLED" = "true" ]]; then
-    sleep 2
-    echo "*** Starting OPENCODE"
-    #Run inside docker /home/entermedia/eme-server/bin/opencodeworkspaces.sh with entermedia user
-    sudo docker exec -u entermedia $INSTANCE /home/entermedia/eme-server/bin/opencodeworkspaces.sh start
-    echo ""
-  fi
+  
 
   sleep 5
   sudo docker logs -f --tail 500 ${INSTANCE}

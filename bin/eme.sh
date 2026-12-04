@@ -32,7 +32,7 @@ fi
 
 if [ "$CMD" = "restartopencode" ]; then
     if [[ "$OPENCODE_ENABLED" = "true" ]]; then
-        if ! command -v opencode >/dev/null 2>&1; then
+        if ! command -v opencode >/dev/null 2>&1 && [ ! -x "$HOME/.opencode/bin/opencode" ]; then
             echo "opencode not found. Installing..."
             curl -fsSL https://opencode.ai/v2/install | bash
         fi
