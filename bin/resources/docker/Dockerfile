@@ -35,13 +35,9 @@ RUN userdel -f $(getent passwd 1000 | cut -d: -f1) 2>/dev/null || true && \
 # pins from the original flutter image do not apply here.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-    # For downloading Dart SDK
-    curl \
-    git \
     # For generating coverage reports
     lcov \
     ca-certificates \
-    unzip \
     && rm -rf /var/lib/apt/lists/*
 
 ENV FLUTTER_ROOT=/opt/flutter
@@ -70,6 +66,13 @@ RUN git clone \
     --no-enable-macos-desktop \
     && flutter config --enable-web \
     && flutter precache --web \
+    --no-android \
+    --no-ios \
+    --no-linux \
+    --no-windows \
+    --no-macos \
+    --no-fuchsia \
+    --no-universal \
     && flutter doctor \
     && chmod -R a+rwX "$FLUTTER_ROOT"
 
