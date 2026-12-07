@@ -52,7 +52,6 @@ RUN git clone \
     --branch "$flutter_version" \
     https://github.com/flutter/flutter.git \
     "$FLUTTER_ROOT" \
-    && flutter --version \
     && dart --disable-analytics \
     && flutter config \
     --no-cli-animations \
@@ -73,7 +72,6 @@ RUN git clone \
     --no-macos \
     --no-fuchsia \
     --no-universal \
-    && flutter doctor \
     && chmod -R a+rwX "$FLUTTER_ROOT"
 
 #default behavior is run bash but the run command can be overridden to run the eme start command
