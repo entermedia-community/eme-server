@@ -38,7 +38,7 @@ if [ "$CMD" = "restartopencode" ]; then
         fi
         
         echo "*** Starting OPENCODE"
-        cd "$SERVERHOME" && bin/opencodedefault.sh start
+        cd "$SERVERHOME" && bin/opencodeglobal.sh start
     else
         echo "*** OPENCODE is not enabled"
     fi
