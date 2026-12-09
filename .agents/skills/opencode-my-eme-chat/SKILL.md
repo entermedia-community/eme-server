@@ -65,7 +65,7 @@ Each user has a folder in the **home of the user the server runs as** (in Docker
 - `question` is denied until the chat can show OpenCode's question forms (step 5, not built).
 - This is OpenCode's own permission check, not an OS sandbox. A sandbox is deferred.
 
-## The OpenCode instance (`bin/opencodeworkspaces.sh`)
+## The OpenCode instance (`bin/opencodedefault.sh`)
 
 The launcher the Docker container runs (`bin/eme.sh restartopencode` after Tomcat starts, and `bin/start.sh` via `docker exec`), when
 `.env` has `OPENCODE_ENABLED=true`. A copy of `bin/opencodeadmin.sh` without the browser pairing link, so both link the same **global config,

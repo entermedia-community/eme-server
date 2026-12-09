@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 #
-# opencodeadmin.sh — manage the OpenCode web interface
+# opencodeglobal.sh — manage the OpenCode web interface
 #
-#   opencodeadmin.sh [start]   configure + start the service, open the browser
-#   opencodeadmin.sh restart   configure + restart the service
-#   opencodeadmin.sh stop      stop the service
-#   opencodeadmin.sh status    show service status
+#   opencodeglobal.sh [start]   configure + start the service, open the browser
+#   opencodeglobal.sh restart   configure + restart the service
+#   opencodeglobal.sh stop      stop the service
+#   opencodeglobal.sh status    show service status
 #
-# hostname, port and password come from the "server" block in opencode.json
+# hostname, port and password come from the "server" block in opencodeglobal.json
 # (one folder up from this script). The password is fixed (never rotates),
 # so sign-in is always:
 #   username: opencode
-#   password: $OPENCODE_PASSWORD if set, else server.password from opencode.json
+#   password: $OPENCODE_PASSWORD if set, else server.password from opencodeglobal.json
 #
 # Idempotent: if the background service is already listening at the target
 # address with the right config, it is left alone.
@@ -33,15 +33,15 @@ case "$ACTION" in
     ;;
 esac
 
-# opencodeadmin.json lives one folder up from this script (the repo root)
-CONFIG="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/opencodeadmin.json"
+# opencodeglobal.json lives one folder up from this script (the repo root)
+CONFIG="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/opencodeglobal.json"
 
 if [[ ! -f "$CONFIG" ]]; then
   echo "error: config not found: $CONFIG" >&2
   exit 1
 fi
 
-# Read the service binding from the "server" block in opencode.json.
+# Read the service binding from the "server" block in opencodeglobal.json.
 # The OPENCODE_PASSWORD env var still overrides the configured password.
 if command -v jq >/dev/null 2>&1; then
   HOST="$(jq -r '.server.hostname // empty' "$CONFIG")"

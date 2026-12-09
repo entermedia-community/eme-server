@@ -75,6 +75,46 @@ curl -s -H "$TT" -H "$A" "$B/services/settings/datamanager/fields/listfields?sea
 Each result has `id` (the field id used in searches and saves), localized `name`, `editable`,
 `index`, and `internalfield`. Only use field ids that appear here.
 
+### Views of a module
+
+List all the views (editor panels, search views, action views, ...) defined for a module:
+
+```bash
+curl -s -H "$TT" -H "$A" "$B/services/module/asset/views"
+curl -s -H "$TT" -H "$A" "$B/services/module/asset/views?systemdefined=false"
+```
+
+- Works for every module (`services/module/<moduleid>/views`); a JSON-body POST with
+  `{"systemdefined":"false"}` works too.
+- Optional `systemdefined` filter: `false` = site-defined views only, `true` = built-in
+  system/template views only, omitted = both. Any other value is ignored (no filter).
+- Results are `view` rows (`id`, localized `name`, `ordering`, `rendertype`, `moduleid`,
+  `systemdefined`, ...) sorted by `ordering`, same merging of built-in view templates as a
+  `view` table search. Feed each `id` to `viewfields` below.
+- Envelope: `{"response":{"status":"ok","searchtype":"asset","totalhits":7},"results":[...]}`;
+  the `systemdefined` filter is echoed in `response` when applied.
+- Unknown module id → Tomcat 404 (only modules under `services/module/` exist).
+- Needs the `api-search-data` permission, same as `module/<id>/search`.
+
+### Fields of one view
+
+`listfields` returns every field of a table. To get only the fields a module's view shows, in
+view order:
+
+```bash
+curl -s -H "$TT" -H "$A" "$B/services/module/asset/viewfields?view=assetgeneral"
+```
+
+- Works for every module (`services/module/<moduleid>/viewfields`); a JSON-body POST with
+  `{"view":"<viewid>"}` works too.
+- Results are the same field objects as `listfields`, ordered as in the view (including any
+  per-user view customization).
+- Find a module's view ids with the `views` call above (or a `view` table search:
+  `moduleid exact <moduleid>`).
+- `{"response":{"status":"error","message":"view is required"}}` when `view` is missing;
+  `"status":"notfound"` when the view id is unknown or resolves to no fields.
+- Needs the `api-search-data` permission, same as `module/<id>/search`.
+
 ### Add a field to a table
 
 ```bash
