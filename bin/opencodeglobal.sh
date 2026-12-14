@@ -6,11 +6,14 @@
 #   opencodeglobal.sh restart   configure + restart the service
 #   opencodeglobal.sh stop      stop the service
 #   opencodeglobal.sh status    show service status
-#   opencodeglobal.sh setkey    headless setup: use OPENCODE_PASSWORD from ../.env (or generate a
-#                               random one and save it there), ask for LOCAL_LLAMA_API_KEY if missing,
-#                               set the password in opencode, start the service,
-#                               then store base64("opencode:<password>") as serverapikey on
-#                               aiserver/opencode in mediadb (auth via refreshtoken.sh). No browser.
+#   opencodeglobal.sh setkeys [--llama-key KEY] [--password PW]
+#                               headless setup, never prompts. Keys come from ../.env, else from the
+#                               parameters (saved to .env). OPENCODE_PASSWORD is generated at random if
+#                               neither has it; LOCAL_LLAMA_API_KEY missing from both is an error.
+#                               It then sets the password in opencode, starts the service and
+#                               stores the keys in mediadb (auth via refreshtoken.sh): serverapikey
+#                               base64("opencode:<password>") on aiserver/opencode and the raw
+#                               LOCAL_LLAMA_API_KEY on aiserver/llamat. No browser.
 #
 # hostname, port and password come from the "server" block in opencodeglobal.json
 # (one folder up from this script). The password is fixed (never rotates),
@@ -30,12 +33,26 @@ set +a
 
 
 ACTION="${1:-start}"
+[[ $# -gt 0 ]] && shift
+ARG_LLAMA_KEY=""
+ARG_PASSWORD=""
+usage() {
+  echo "usage: $(basename "$0") [start|restart|stop|status]" >&2
+  echo "       $(basename "$0") setkeys [--llama-key KEY] [--password PASSWORD]" >&2
+  exit 1
+}
 case "$ACTION" in
-  start|restart|stop|status|setkey) ;;
-  *)
-    echo "usage: $(basename "$0") [start|restart|stop|status|setkey]" >&2
-    exit 1
+  start|restart|stop|status) [[ $# -eq 0 ]] || usage ;;
+  setkeys)
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --llama-key) [[ $# -ge 2 ]] || usage; ARG_LLAMA_KEY="$2"; shift 2 ;;
+        --password)  [[ $# -ge 2 ]] || usage; ARG_PASSWORD="$2"; shift 2 ;;
+        *) usage ;;
+      esac
+    done
     ;;
+  *) usage ;;
 esac
 
 # opencodeglobal.json lives one folder up from this script (the repo root)
@@ -83,21 +100,26 @@ save_env() {
   fi
 }
 
-# setkey: secrets live in .env only. Create a random password and ask for the llama key if missing.
-# The key reaches opencode through the rendered config ({env:LOCAL_LLAMA_API_KEY} in the template).
-if [[ "$ACTION" == setkey ]]; then
+# setkeys: secrets live in .env only and the script never prompts. For each key the value in .env wins,
+# else the command-line parameter (which is then saved to .env), else the password is generated at random
+# and the llama key is an error.
+# The llama key reaches opencode through the rendered config ({env:LOCAL_LLAMA_API_KEY} in the template).
+if [[ "$ACTION" == setkeys ]]; then
   PASSWORD="${OPENCODE_PASSWORD:-}"
   if [[ -z "$PASSWORD" ]]; then
-    PASSWORD="$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | cut -c1-40)"
+    PASSWORD="${ARG_PASSWORD:-$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | cut -c1-40)}"
     save_env OPENCODE_PASSWORD "$PASSWORD"
-    echo "generated a random password and saved OPENCODE_PASSWORD in .env"
+    echo "saved OPENCODE_PASSWORD in .env ($([[ -n "$ARG_PASSWORD" ]] && echo 'from --password' || echo 'randomly generated'))"
+  elif [[ -n "$ARG_PASSWORD" && "$ARG_PASSWORD" != "$PASSWORD" ]]; then
+    echo "note: OPENCODE_PASSWORD is already set in .env; ignoring --password" >&2
   fi
   if [[ -z "${LOCAL_LLAMA_API_KEY:-}" ]]; then
-    [[ -r /dev/tty ]] || { echo "error: LOCAL_LLAMA_API_KEY is not set in .env; run setkey from a terminal to enter it" >&2; exit 1; }
-    read -rsp "local-llama API key: " LOCAL_LLAMA_API_KEY </dev/tty; echo
-    [[ -n "$LOCAL_LLAMA_API_KEY" ]] || { echo "error: empty API key" >&2; exit 1; }
+    [[ -n "$ARG_LLAMA_KEY" ]] || { echo "error: LOCAL_LLAMA_API_KEY is not set in .env and --llama-key was not given" >&2; exit 1; }
+    LOCAL_LLAMA_API_KEY="$ARG_LLAMA_KEY"
     save_env LOCAL_LLAMA_API_KEY "$LOCAL_LLAMA_API_KEY"
-    echo "saved LOCAL_LLAMA_API_KEY in .env"
+    echo "saved LOCAL_LLAMA_API_KEY in .env (from --llama-key)"
+  elif [[ -n "$ARG_LLAMA_KEY" && "$ARG_LLAMA_KEY" != "$LOCAL_LLAMA_API_KEY" ]]; then
+    echo "note: LOCAL_LLAMA_API_KEY is already set in .env; ignoring --llama-key" >&2
   fi
   export LOCAL_LLAMA_API_KEY
 fi
@@ -184,7 +206,7 @@ if [[ "$current_pw" != "$PASSWORD" ]]; then
 fi
 
 # Start the service if it is not already listening
-if [[ "$ACTION" == restart || "$ACTION" == setkey || "$config_changed" == 1 ]] && alive; then
+if [[ "$ACTION" == restart || "$ACTION" == setkeys || "$config_changed" == 1 ]] && alive; then
   echo "restarting OpenCode background service..."
   "$OPENCODE" service restart
 fi
@@ -210,26 +232,35 @@ echo "OpenCode web interface: $URL"
 echo "one-click login: $LOGIN_URL"
 echo ""
 
-if [[ "$ACTION" == setkey ]]; then
-  # Save the Basic-auth key (base64 of user:password) on aiserver/opencode in mediadb
-  APIKEY="$(printf '%s:%s' "$USER" "$PASSWORD" | base64 -w0)"
+if [[ "$ACTION" == setkeys ]]; then
+  # Save the API keys on their aiserver rows in mediadb
   MEDIADB="${EME_SERVER:-http://localhost:8080/site}/mediadb"
   TT="X-Tokentype: signature"
   AUTH="X-Token: $("$SCRIPT_DIR/refreshtoken.sh" --signature)"
-  # PUT to an unknown id would create a row with a generated id, so confirm it exists first
-  status="$(curl -sS -H "$TT" -H "$AUTH" "$MEDIADB/services/lists/data/aiserver/opencode" | jq -r '.response.status // "error"')"
-  if [[ "$status" != ok ]]; then
-    echo "error: aiserver/opencode not found in mediadb (status: $status); reset the aiserver data first" >&2
-    exit 1
-  fi
-  status="$(curl -sS -H "$TT" -H "$AUTH" -H 'Content-Type: application/json' -X PUT \
-    "$MEDIADB/services/lists/data/aiserver/opencode" \
-    -d "$(jq -cn --arg k "$APIKEY" '{serverapikey:$k}')" | jq -r '.response.status // "error"')"
-  if [[ "$status" != ok ]]; then
-    echo "error: saving serverapikey failed (status: $status)" >&2
-    exit 1
-  fi
-  echo "saved serverapikey on aiserver/opencode"
+
+  # save_serverapikey <aiserver id> <key>
+  save_serverapikey() {
+    local id="$1" key="$2" status
+    # PUT to an unknown id would create a row with a generated id, so confirm it exists first
+    status="$(curl -sS -H "$TT" -H "$AUTH" "$MEDIADB/services/lists/data/aiserver/$id" | jq -r '.response.status // "error"')"
+    if [[ "$status" != ok ]]; then
+      echo "error: aiserver/$id not found in mediadb (status: $status); reset the aiserver data first" >&2
+      exit 1
+    fi
+    status="$(curl -sS -H "$TT" -H "$AUTH" -H 'Content-Type: application/json' -X PUT \
+      "$MEDIADB/services/lists/data/aiserver/$id" \
+      -d "$(jq -cn --arg k "$key" '{serverapikey:$k}')" | jq -r '.response.status // "error"')"
+    if [[ "$status" != ok ]]; then
+      echo "error: saving serverapikey on aiserver/$id failed (status: $status)" >&2
+      exit 1
+    fi
+    echo "saved serverapikey on aiserver/$id"
+  }
+
+  # opencode: Basic-auth key, base64 of user:password
+  save_serverapikey opencode "$(printf '%s:%s' "$USER" "$PASSWORD" | base64 -w0)"
+  # llamat: the raw llama server key (the same LOCAL_LLAMA_API_KEY opencode uses)
+  save_serverapikey llamat "$LOCAL_LLAMA_API_KEY"
 fi
 
 [[ "$ACTION" == start ]] || exit 0
