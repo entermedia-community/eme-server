@@ -10,11 +10,11 @@
 			"package": "aisdk:@ai-sdk/openai-compatible",
 			"settings": {
 				"baseURL": "https://llamat.emediaworkspace.com/v1",
-				"apiKey": "{env:LLAMA_API_KEY}"
+				"apiKey": "{env:LOCAL_LLAMA_API_KEY}"
 			},
 			"models": {
-				"Qwen3.8-27B-GGUF": {
-					"name": "Qwen3.8-27B-GGUF",
+				"QWEN": {
+					"name": "QWEN",
 					"capabilities": {
 						"tools": true,
 						"input": ["text", "image"],
@@ -30,7 +30,7 @@
 	},
 	"model": {
 		"providerID": "local-llama",
-		"model": "Qwen3.8-27B-GGUF"
+		"model": "QWEN"
 	},
 	"media": {
 		"image": {
