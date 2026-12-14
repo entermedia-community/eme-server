@@ -90,14 +90,13 @@ URL="http://${CLIENT_HOST}:${PORT}"
 
 # save_env KEY VALUE — set KEY=VALUE in .env (replace the line or append), keeping mode 600
 save_env() {
-  local f="$SCRIPT_DIR/../.env" q
-  q="'${2//\'/\'\\\'\'}'"        # single-quote the value so `source .env` is safe with & | $ \ spaces
+  local f="$SCRIPT_DIR/../.env"
   touch "$f"; chmod 600 "$f"
   if grep -q "^$1=" "$f"; then
-    SE_K="$1" SE_V="$q" awk 'index($0, ENVIRON["SE_K"] "=") == 1 { print ENVIRON["SE_K"] "=" ENVIRON["SE_V"]; next } { print }' "$f" > "$f.tmp" \
+    SE_K="$1" SE_V="$2" awk 'index($0, ENVIRON["SE_K"] "=") == 1 { print ENVIRON["SE_K"] "=" ENVIRON["SE_V"]; next } { print }' "$f" > "$f.tmp" \
       && cat "$f.tmp" > "$f" && rm -f "$f.tmp"
   else
-    printf '%s=%s\n' "$1" "$q" >> "$f"
+    printf '%s=%s\n' "$1" "$2" >> "$f"
   fi
 }
 
