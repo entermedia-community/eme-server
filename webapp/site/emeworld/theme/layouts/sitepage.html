@@ -78,10 +78,11 @@
 
   <script src="$b/theme/javascript/meeting.js" defer></script>
   <script src="$b/theme/javascript/spy.js?v=6" defer></script>
-  #if($content.chatplaceholder)
+  #ifnull($content.chatprofileid)
   <script src="$b/theme/javascript/chat-popup.js?v=6" defer></script>
-  #else
-  <script src="/site/salesbot/embed.js" data-profile="AaD0H4mIM_Th-Ufqq7cE" async></script>
+  #end
+  #ifnotnull($content.chatprofileid)
+  <script src="/site/salesbot/embed.js" data-profile="$content.chatprofileid" async></script>
   #end
 </body>
 </html>
