@@ -7,9 +7,10 @@
 #   opencodeglobal.sh stop      stop the service
 #   opencodeglobal.sh status    show service status
 #   opencodeglobal.sh setkeys [--llama-key KEY] [--password PW]
-#                               headless setup, never prompts. Keys come from ../.env, else from the
-#                               parameters (saved to .env). OPENCODE_PASSWORD is generated at random if
-#                               neither has it; LOCAL_LLAMA_API_KEY missing from both is an error.
+#                               headless setup, never prompts. --password sets a new opencode password
+#                               (saved to ../.env); without it OPENCODE_PASSWORD comes from .env, or is
+#                               generated at random. LOCAL_LLAMA_API_KEY comes from .env, else --llama-key,
+#                               else it is an error.
 #                               It then sets the password in opencode, starts the service and
 #                               stores the keys in mediadb (auth via refreshtoken.sh): serverapikey
 #                               base64("opencode:<password>") on aiserver/opencode and the raw
@@ -100,18 +101,23 @@ save_env() {
   fi
 }
 
-# setkeys: secrets live in .env only and the script never prompts. For each key the value in .env wins,
-# else the command-line parameter (which is then saved to .env), else the password is generated at random
-# and the llama key is an error.
+# setkeys: secrets live in .env only and the script never prompts. --password always wins and replaces the
+# one in .env; otherwise .env wins, else the password is generated at random. The llama key comes from .env,
+# else --llama-key (saved to .env), else it is an error.
 # The llama key reaches opencode through the rendered config ({env:LOCAL_LLAMA_API_KEY} in the template).
 if [[ "$ACTION" == setkeys ]]; then
   PASSWORD="${OPENCODE_PASSWORD:-}"
-  if [[ -z "$PASSWORD" ]]; then
-    PASSWORD="${ARG_PASSWORD:-$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | cut -c1-40)}"
+  if [[ -n "$ARG_PASSWORD" ]]; then
+    # an explicit --password is a new password: it replaces the one in .env
+    if [[ "$ARG_PASSWORD" != "$PASSWORD" ]]; then
+      PASSWORD="$ARG_PASSWORD"
+      save_env OPENCODE_PASSWORD "$PASSWORD"
+      echo "saved new OPENCODE_PASSWORD in .env (from --password)"
+    fi
+  elif [[ -z "$PASSWORD" ]]; then
+    PASSWORD="$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | cut -c1-40)"
     save_env OPENCODE_PASSWORD "$PASSWORD"
-    echo "saved OPENCODE_PASSWORD in .env ($([[ -n "$ARG_PASSWORD" ]] && echo 'from --password' || echo 'randomly generated'))"
-  elif [[ -n "$ARG_PASSWORD" && "$ARG_PASSWORD" != "$PASSWORD" ]]; then
-    echo "note: OPENCODE_PASSWORD is already set in .env; ignoring --password" >&2
+    echo "saved OPENCODE_PASSWORD in .env (randomly generated)"
   fi
   if [[ -z "${LOCAL_LLAMA_API_KEY:-}" ]]; then
     [[ -n "$ARG_LLAMA_KEY" ]] || { echo "error: LOCAL_LLAMA_API_KEY is not set in .env and --llama-key was not given" >&2; exit 1; }
