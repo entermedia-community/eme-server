@@ -6,11 +6,10 @@
 #   opencodeglobal.sh restart   configure + restart the service
 #   opencodeglobal.sh stop      stop the service
 #   opencodeglobal.sh status    show service status
-#   opencodeglobal.sh setkeys [--llama-key KEY] [--password PW]
-#                               headless setup, never prompts. --password sets a new opencode password
-#                               (saved to ../.env); without it OPENCODE_PASSWORD comes from .env, or is
-#                               generated at random. LOCAL_LLAMA_API_KEY comes from .env, else --llama-key,
-#                               else it is an error.
+#   opencodeglobal.sh setkeys [--llama-key KEY] [--opencode-password PW]
+#                               headless setup, never prompts. A parameter replaces the value in ../.env
+#                               (OPENCODE_PASSWORD / LOCAL_LLAMA_API_KEY). Without one, .env is used;
+#                               a missing password is generated at random, a missing llama key is an error.
 #                               It then sets the password in opencode, starts the service and
 #                               stores the keys in mediadb (auth via refreshtoken.sh): serverapikey
 #                               base64("opencode:<password>") on aiserver/opencode and the raw
@@ -39,7 +38,7 @@ ARG_LLAMA_KEY=""
 ARG_PASSWORD=""
 usage() {
   echo "usage: $(basename "$0") [start|restart|stop|status]" >&2
-  echo "       $(basename "$0") setkeys [--llama-key KEY] [--password PASSWORD]" >&2
+  echo "       $(basename "$0") setkeys [--llama-key KEY] [--opencode-password PASSWORD]" >&2
   exit 1
 }
 case "$ACTION" in
@@ -48,7 +47,7 @@ case "$ACTION" in
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --llama-key) [[ $# -ge 2 ]] || usage; ARG_LLAMA_KEY="$2"; shift 2 ;;
-        --password)  [[ $# -ge 2 ]] || usage; ARG_PASSWORD="$2"; shift 2 ;;
+        --opencode-password)  [[ $# -ge 2 ]] || usage; ARG_PASSWORD="$2"; shift 2 ;;
         *) usage ;;
       esac
     done
@@ -91,41 +90,45 @@ URL="http://${CLIENT_HOST}:${PORT}"
 
 # save_env KEY VALUE — set KEY=VALUE in .env (replace the line or append), keeping mode 600
 save_env() {
-  local f="$SCRIPT_DIR/../.env"
+  local f="$SCRIPT_DIR/../.env" q
+  q="'${2//\'/\'\\\'\'}'"        # single-quote the value so `source .env` is safe with & | $ \ spaces
   touch "$f"; chmod 600 "$f"
   if grep -q "^$1=" "$f"; then
-    awk -v k="$1" -v v="$2" 'index($0, k "=") == 1 { print k "=" v; next } { print }' "$f" > "$f.tmp" \
+    SE_K="$1" SE_V="$q" awk 'index($0, ENVIRON["SE_K"] "=") == 1 { print ENVIRON["SE_K"] "=" ENVIRON["SE_V"]; next } { print }' "$f" > "$f.tmp" \
       && cat "$f.tmp" > "$f" && rm -f "$f.tmp"
   else
-    printf '%s=%s\n' "$1" "$2" >> "$f"
+    printf '%s=%s\n' "$1" "$q" >> "$f"
   fi
 }
 
-# setkeys: secrets live in .env only and the script never prompts. --password always wins and replaces the
-# one in .env; otherwise .env wins, else the password is generated at random. The llama key comes from .env,
-# else --llama-key (saved to .env), else it is an error.
+# setkeys: secrets live in .env only and the script never prompts. A parameter always wins and replaces the
+# value in .env. Without one, .env is used; a missing OPENCODE_PASSWORD is generated at random and a missing
+# LOCAL_LLAMA_API_KEY is an error.
 # The llama key reaches opencode through the rendered config ({env:LOCAL_LLAMA_API_KEY} in the template).
 if [[ "$ACTION" == setkeys ]]; then
   PASSWORD="${OPENCODE_PASSWORD:-}"
   if [[ -n "$ARG_PASSWORD" ]]; then
-    # an explicit --password is a new password: it replaces the one in .env
+    # an explicit --opencode-password is a new password: it replaces the one in .env
     if [[ "$ARG_PASSWORD" != "$PASSWORD" ]]; then
       PASSWORD="$ARG_PASSWORD"
       save_env OPENCODE_PASSWORD "$PASSWORD"
-      echo "saved new OPENCODE_PASSWORD in .env (from --password)"
+      echo "saved new OPENCODE_PASSWORD in .env (from --opencode-password)"
     fi
   elif [[ -z "$PASSWORD" ]]; then
     PASSWORD="$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | cut -c1-40)"
     save_env OPENCODE_PASSWORD "$PASSWORD"
     echo "saved OPENCODE_PASSWORD in .env (randomly generated)"
   fi
-  if [[ -z "${LOCAL_LLAMA_API_KEY:-}" ]]; then
-    [[ -n "$ARG_LLAMA_KEY" ]] || { echo "error: LOCAL_LLAMA_API_KEY is not set in .env and --llama-key was not given" >&2; exit 1; }
-    LOCAL_LLAMA_API_KEY="$ARG_LLAMA_KEY"
-    save_env LOCAL_LLAMA_API_KEY "$LOCAL_LLAMA_API_KEY"
-    echo "saved LOCAL_LLAMA_API_KEY in .env (from --llama-key)"
-  elif [[ -n "$ARG_LLAMA_KEY" && "$ARG_LLAMA_KEY" != "$LOCAL_LLAMA_API_KEY" ]]; then
-    echo "note: LOCAL_LLAMA_API_KEY is already set in .env; ignoring --llama-key" >&2
+  if [[ -n "$ARG_LLAMA_KEY" ]]; then
+    # an explicit --llama-key is a new key: it replaces the one in .env
+    if [[ "$ARG_LLAMA_KEY" != "${LOCAL_LLAMA_API_KEY:-}" ]]; then
+      LOCAL_LLAMA_API_KEY="$ARG_LLAMA_KEY"
+      save_env LOCAL_LLAMA_API_KEY "$LOCAL_LLAMA_API_KEY"
+      echo "saved new LOCAL_LLAMA_API_KEY in .env (from --llama-key)"
+    fi
+  elif [[ -z "${LOCAL_LLAMA_API_KEY:-}" ]]; then
+    echo "error: LOCAL_LLAMA_API_KEY is not set in .env and --llama-key was not given" >&2
+    exit 1
   fi
   export LOCAL_LLAMA_API_KEY
 fi
