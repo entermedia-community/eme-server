@@ -26,7 +26,7 @@
 					}
 				}
 			}
-		}
+    }
 	},
 	"model": {
 		"providerID": "local-llama",

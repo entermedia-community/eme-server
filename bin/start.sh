@@ -35,6 +35,7 @@ if [[ "$INSTANCE" = "localhost" ]]; then
     fi
     DEBUG_COMMAND="workbench.action.debug.start"
   else
+    #MODE=restart
     # No debug session yet, so start one instead
     [[ $RUNNING -eq 1 ]] || exec "$SCRIPT_DIR/start.sh"
     DEBUG_COMMAND="workbench.action.debug.restart"
@@ -55,6 +56,7 @@ else
   if [[ "$MODE" = "start" ]]; then
     sudo docker start ${INSTANCE}
   else
+    #MODE=restart
     sudo docker stop -t 60 $INSTANCE && sudo docker start $INSTANCE
   fi
 
