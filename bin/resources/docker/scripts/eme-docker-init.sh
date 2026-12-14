@@ -63,9 +63,9 @@ if [ ! -f "$SERVERHOME/.env" ]; then
 fi
 
 set -e
-# Per-user My EME workspaces (~/workspaces) must outlive the container. They live in $SERVERHOME/workspaces, which is not in git.
+# Per-user My EME workspaces (~/workspaces) must outlive the container. They live in $SERVERHOME/plugins/app-user-skills/workspaces, which is not in git.
 # Create the folder as the deploying user so it is not root-owned.
-mkdir -p "${SERVERHOME}/workspaces"
+mkdir -p "${SERVERHOME}/plugins/app-user-skills/workspaces"
 
 # Run Create Docker Instance, add Mounted HotFolders as needed
 sudo docker run -t -d \
@@ -84,7 +84,7 @@ sudo docker run -t -d \
 	-e CLIENT_NAME=$SERVERNAME \
 	-e INSTANCE_PORT=$NODENUMBER \
 	-v ${SERVERHOME}/:/home/entermedia/eme-server \
-	-v ${SERVERHOME}/workspaces:/home/entermedia/workspaces \
+	-v ${SERVERHOME}/plugins/app-user-skills/workspaces:/home/entermedia/workspaces \
 	$DOCKERPROJECT/$DOCKERIMAGE:$BRANCH \
 	/usr/bin/eme dockerstart /home/entermedia/eme-server
 
