@@ -10,7 +10,7 @@
 			"package": "aisdk:@ai-sdk/openai-compatible",
 			"settings": {
 				"baseURL": "https://llamat.emediaworkspace.com/v1",
-				"apiKey": "{env:LOCAL_LLAMA_API_KEY}"
+				"apiKey": "{env:LLAMA_API_KEY}"
 			},
 			"models": {
 				"QWEN": {
