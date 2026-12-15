@@ -85,6 +85,7 @@ sudo docker run -t -d \
 	-e INSTANCE_PORT=$NODENUMBER \
 	-v ${SERVERHOME}/:/home/entermedia/eme-server \
 	-v ${SERVERHOME}/plugins/app-user-skills/workspaces:/home/entermedia/workspaces \
+	-v ${SERVERHOME}/data/opencode:/home/entermedia/.local/share/opencode \
 	$DOCKERPROJECT/$DOCKERIMAGE:$BRANCH \
 	/usr/bin/eme dockerstart /home/entermedia/eme-server
 
