@@ -248,6 +248,11 @@ for plugin in "${plugins[@]}"; do
     load_plugin_config "$plugin"
     plugin_clone_if_missing "$plugin" "$repo" "$branch"
 
+    if ! GIT_TERMINAL_PROMPT=0 git ls-remote "$repo" HEAD &> /dev/null; then
+        echo "Repository: $repo does not exist (or is private)"
+        continue
+    fi
+
     cd "$SERVERHOME/plugins/$plugin"
 
     case "$CMD" in
