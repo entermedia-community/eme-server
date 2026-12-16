@@ -46,6 +46,5 @@
 	},
 	"compaction": {
 		"auto": true
-	},
-	"skills": ["eme-server/webapp/system/workspaces/skills"]
+	}
 }
