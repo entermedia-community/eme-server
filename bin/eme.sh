@@ -30,20 +30,6 @@ if [ "$CMD" = "restart" ]; then
     
 fi
 
-if [ "$CMD" = "restartopencode" ]; then
-    if [[ "$OPENCODE_ENABLED" = "true" ]]; then
-        if ! command -v opencode >/dev/null 2>&1 && [ ! -x "$HOME/.opencode/bin/opencode" ]; then
-            echo "opencode not found. Installing..."
-            curl -fsSL https://opencode.ai/v2/install | bash
-        fi
-        
-        echo "*** Starting OPENCODE"
-        cd "$SERVERHOME" && bin/opencodeglobal.sh start
-    else
-        echo "*** OPENCODE is not enabled"
-    fi
-fi
-
 case "$CMD" in
   developer | init | dockerbuild | dockerstart | update | branchpush | tag)
 
@@ -195,7 +181,8 @@ if [ "$CMD" = "start" ]; then
     trap stop_tomcat TERM INT
 
     #run other background tasks if needed
-    "$0" restartopencode "$SERVERHOME"
+    restartopencode
+    setupgit
 
     wait "$TOMCATPID" || true
     rm -f "$PIDFILE"
@@ -237,6 +224,48 @@ if [ "$CMD" = "stop" ]; then
     rm -f "$PIDFILE"
     echo "*** Server stopped"
 fi
+
+# Restarts OPENCODE if enabled inside docker instance
+restartopencode() {
+    if [[ "$OPENCODE_ENABLED" = "true" ]]; then
+        if ! command -v opencode >/dev/null 2>&1 && [ ! -x "$HOME/.opencode/bin/opencode" ]; then
+            echo "opencode not found. Installing..."
+            curl -fsSL https://opencode.ai/v2/install | bash
+        fi
+
+        echo "*** Starting OPENCODE"
+        cd "$SERVERHOME" && bin/opencodeglobal.sh start
+    else
+        echo "*** OPENCODE is not enabled"
+    fi
+}
+
+# Configures Git identity and credentials if GIT_USER_NAME is set
+setupgit() {
+    if [[ -n "${GIT_USER_NAME:-}" ]]; then
+        # Validate required variables
+        : "${GIT_USER_EMAIL:?GIT_USER_EMAIL is missing in $ENV_FILE}"
+        : "${GIT_USERNAME:?GIT_USERNAME is missing in $ENV_FILE}"
+        : "${GIT_APP_PASSWORD:?GIT_APP_PASSWORD is missing in $ENV_FILE}"
+
+        GIT_HOST="${GIT_HOST:-github.com}"
+
+        # Configure Git identity
+        git config --global user.name "$GIT_USER_NAME"
+        git config --global user.email "$GIT_USER_EMAIL"
+
+        # Configure credential helper and write credentials
+        git config --global credential.helper store
+
+        CRED_FILE="$HOME/.git-credentials"
+        printf "https://%s:%s@%s\n" "$GIT_USERNAME" "$GIT_APP_PASSWORD" "$GIT_HOST" > "$CRED_FILE"
+        chmod 600 "$CRED_FILE"
+
+        echo "Git configured successfully for $GIT_USERNAME@$GIT_HOST."
+    fi
+}
+
+
 
 case "$CMD" in
   tag)
@@ -394,7 +423,6 @@ case "$CMD" in
         echo "  start        <server-path>              Start Tomcat server (Ctrl-C/SIGTERM shuts down gracefully)"
         echo "  stop         <server-path>              Gracefully stop a running Tomcat server"
         echo "  restart      <server-path>              Gracefully stop, then start Tomcat server"
-        echo "  restartopencode <server-path>           Restart OPENCODE if enabled inside docker instance"
         echo ""
         echo "Developer commands:"
         echo "  developer    <server-path>                     Clone/setup workspace and open VS Code"
