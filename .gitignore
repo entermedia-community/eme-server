@@ -21,3 +21,4 @@ plugins/openedit/
 plugins/app-genailabs/
 .refreshtoken
 *.log
+plugins/app-user-skills/
