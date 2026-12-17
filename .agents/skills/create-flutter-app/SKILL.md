@@ -1,6 +1,6 @@
 ---
 name: create-flutter-app
-description: Use whenever the user asks to create, scaffold, or build a new app on EME ("create an app for X", "build me an app that does Y", "start a new eme-app"). The Flutter SDK is available in the Docker environment, so OpenCode builds the app itself. Covers naming rules (plugins/APP-NAME, eme-app-SHORTNAME), uniqueness checks, the database-table planning and approval step (all app data lives in mediadb — never a separate database; field definitions follow the mediadb-field-definitions skill), dashboard/backend and input-screen approval steps, publishing via a deploy link at webapp/site/APP-NAME, and Git version control of the app repo (single main branch, suggested commits, optional GitHub push using the git credentials from the general .env). Always consult this skill before scaffolding a Flutter project for EME.
+description: Use whenever the user asks to create, scaffold, or build a new app on EME ("create an app for X", "build me an app that does Y", "start a new eme-app"). The Flutter SDK is available in the Docker environment, so OpenCode builds the app itself. Covers naming rules (plugins/APP-NAME, eme-app-SHORTNAME), uniqueness checks, the database-table planning and approval step (all app data lives in mediadb — never a separate database; field definitions follow the mediadb-field-definitions skill), dashboard/backend and input-screen approval steps, publishing via a deploy link at webapp/site/APP-NAME, and Git version control of the app repo (single main branch, suggested commits, optional GitHub push using the git credentials from the general .env). The app is scaffolded inside the plugins folder next to a cloned plugins/eme-app-sdk (path dependency), uses Riverpod for state, and starts with a login page built on the SDK's signed-header auth. Always consult this skill before scaffolding a Flutter project for EME.
 ---
 
 # Create a Flutter App for EME
@@ -32,12 +32,258 @@ ends with presenting the result to the user and getting approval before moving o
    /home/entermedia/eme-server/plugins/<APP-NAME>
    ```
 4. **Uniqueness check:** before creating anything, verify no app with the same name already
-   exists at that path (and check `webapp/site/` for a conflicting name):
+   exists at that path (and check `webapp/site/` for a conflicting name). Note that
+   `plugins/eme-app-sdk` is the SDK, not an app:
    ```bash
-   ls -d /home/entermedia/eme-server/plugins/eme-app-* 2>/dev/null
+   ls -d /home/entermedia/eme-server/plugins/eme-app-* 2>/dev/null | grep -v '/eme-app-sdk$'
    ```
    If the name is taken, stop and ask the user for a different shortname — never overwrite or
-   reuse an existing app folder.
+   reuse an existing app folder. `eme-app-sdk` is reserved and can never be an app name.
+
+## Stage 0b: Scaffold the project (SDK + Riverpod + login)
+
+Every app lives in `plugins/<APP-NAME>` and depends on the shared SDK checked out as a sibling
+folder, `plugins/eme-app-sdk`. All commands below run from `/home/entermedia/eme-server/plugins`
+(on a developer machine use the repo's own `plugins` folder).
+
+1. **Clone the SDK once** (skip if it already exists; if it does, `git pull --ff-only` it):
+   ```bash
+   cd /home/entermedia/eme-server/plugins
+   [ -d eme-app-sdk ] || git clone https://github.com/entermedia-community/eme-app-sdk.git eme-app-sdk
+   ```
+   Read `plugins/eme-app-sdk/AGENTS.md` — its rules (no mock data, SDK-only authentication,
+   Riverpod 3 conventions) apply to every app. Never edit the SDK from inside an app task;
+   `plugins/eme-app-sdk` is its own git repo, separate from the app's.
+2. **Create the Flutter project** (web plus the platforms the user needs; the package name is
+   the folder name with underscores):
+   ```bash
+   flutter create --org world.eme --project-name eme_app_SHORTNAME --platforms web,android,ios <APP-NAME>
+   cd <APP-NAME>
+   ```
+3. **`pubspec.yaml`** — add the SDK as a path dependency and Riverpod (same major version as the
+   SDK, `^3.5.0`). The relative path `../eme-app-sdk` must be exactly this:
+   ```yaml
+   dependencies:
+     flutter:
+       sdk: flutter
+     flutter_riverpod: ^3.5.0
+     eme_app_sdk:
+       path: ../eme-app-sdk
+   ```
+   Then `flutter pub get`. If the SDK's `environment` Dart constraint is newer than the
+   installed Flutter, report it to the user instead of editing the SDK.
+4. **Riverpod is the only state manager.** Wrap the app in `ProviderScope`; use `Notifier` /
+   `AsyncNotifier` / `Provider` / `FutureProvider` for app state. `StateNotifier`,
+   `StateNotifierProvider` and `StateProvider` come from `package:flutter_riverpod/legacy.dart`
+   (the SDK itself uses them); read async values with `.value`, not `valueOrNull`. No `setState`
+   for shared state, no GetX, no Provider package.
+5. **Boilerplate layout** (replace the default counter app):
+   ```
+   lib/main.dart            // init + ProviderScope
+   lib/app.dart             // MaterialApp + auth gate
+   lib/config.dart          // server address
+   lib/pages/login_page.dart
+   lib/pages/home_page.dart // placeholder shown after sign-in; replaced in later stages
+   ```
+   `lib/config.dart` — on web the app is served from the same server (`/site/<APP-NAME>/`), so
+   default to the page origin; native builds pass `--dart-define=EME_SERVER=https://host`:
+   ```dart
+   import 'package:flutter/foundation.dart';
+
+   const _server = String.fromEnvironment('EME_SERVER');
+
+   /// Server root, e.g. https://circles.eme.world (no trailing slash).
+   String get emeServer =>
+       _server.isNotEmpty ? _server : (kIsWeb ? Uri.base.origin : 'http://localhost:8080');
+   ```
+   `lib/main.dart`:
+   ```dart
+   import 'package:eme_app_sdk/eme_app_sdk.dart';
+   import 'package:flutter/material.dart';
+   import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+   import 'app.dart';
+   import 'config.dart';
+
+   Future<void> main() async {
+     WidgetsFlutterBinding.ensureInitialized();
+     await DioUtil.init();
+     await OpenI().initialize({
+       'mediadb': '$emeServer/site/mediadb',
+       'siteroot': emeServer,
+       'catalogid': 'site/catalog',
+     });
+     runApp(const ProviderScope(child: App()));
+   }
+   ```
+   `lib/app.dart` — the gate watches the SDK's `authProvider` (`AuthStatus.initial` /
+   `authenticating` while the stored session is being checked):
+   ```dart
+   import 'package:eme_app_sdk/eme_app_sdk.dart';
+   import 'package:flutter/material.dart';
+   import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+   import 'pages/home_page.dart';
+   import 'pages/login_page.dart';
+
+   class App extends ConsumerWidget {
+     const App({super.key});
+
+     @override
+     Widget build(BuildContext context, WidgetRef ref) {
+       final auth = ref.watch(authProvider);
+       final Widget home;
+       if (auth.isAuthenticated) {
+         home = const HomePage();
+       } else if (auth.status == AuthStatus.initial) {
+         home = const Scaffold(body: Center(child: CircularProgressIndicator()));
+       } else {
+         home = const LoginPage();
+       }
+       return MaterialApp(
+         title: 'APP TITLE',
+         theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+         home: home,
+       );
+     }
+   }
+   ```
+   `lib/pages/login_page.dart` — emailed one-time code, two steps. The SDK registers a device
+   key on `loginWithCode` and signs every later request (`X-tokentype: signature` + `X-token`
+   JSON) — the app never touches tokens or keys itself:
+   ```dart
+   import 'package:eme_app_sdk/eme_app_sdk.dart';
+   import 'package:flutter/material.dart';
+   import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+   class LoginPage extends ConsumerStatefulWidget {
+     const LoginPage({super.key});
+     @override
+     ConsumerState<LoginPage> createState() => _LoginPageState();
+   }
+
+   class _LoginPageState extends ConsumerState<LoginPage> {
+     final _email = TextEditingController();
+     final _code = TextEditingController();
+
+     @override
+     void dispose() {
+       _email.dispose();
+       _code.dispose();
+       super.dispose();
+     }
+
+     @override
+     Widget build(BuildContext context) {
+       final auth = ref.watch(authProvider);
+       final notifier = ref.read(authProvider.notifier);
+       final codeStep = auth.isCodeSent;
+       final busy = auth.isLoading;
+
+       return Scaffold(
+         body: Center(
+           child: ConstrainedBox(
+             constraints: const BoxConstraints(maxWidth: 380),
+             child: Padding(
+               padding: const EdgeInsets.all(24),
+               child: Column(
+                 mainAxisSize: MainAxisSize.min,
+                 crossAxisAlignment: CrossAxisAlignment.stretch,
+                 children: [
+                   Text('Sign in', style: Theme.of(context).textTheme.headlineMedium),
+                   const SizedBox(height: 24),
+                   if (!codeStep)
+                     TextField(
+                       controller: _email,
+                       keyboardType: TextInputType.emailAddress,
+                       autofillHints: const [AutofillHints.email],
+                       decoration: const InputDecoration(labelText: 'Email'),
+                       onSubmitted: (_) => _sendCode(notifier),
+                     )
+                   else ...[
+                     Text('We emailed a code to ${auth.email ?? _email.text}'),
+                     const SizedBox(height: 12),
+                     TextField(
+                       controller: _code,
+                       keyboardType: TextInputType.number,
+                       decoration: const InputDecoration(labelText: 'Verification code'),
+                       onSubmitted: (_) => _login(notifier, auth.email),
+                     ),
+                   ],
+                   if (auth.status == AuthStatus.needRegistration)
+                     const Padding(
+                       padding: EdgeInsets.only(top: 12),
+                       child: Text('No account found for this email.'),
+                     ),
+                   if (auth.errorMessage != null)
+                     Padding(
+                       padding: const EdgeInsets.only(top: 12),
+                       child: Text(auth.errorMessage!,
+                           style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                     ),
+                   const SizedBox(height: 20),
+                   FilledButton(
+                     onPressed: busy
+                         ? null
+                         : () => codeStep ? _login(notifier, auth.email) : _sendCode(notifier),
+                     child: busy
+                         ? const SizedBox(
+                             height: 20, width: 20,
+                             child: CircularProgressIndicator(strokeWidth: 2))
+                         : Text(codeStep ? 'Sign in' : 'Email me a code'),
+                   ),
+                   if (codeStep)
+                     TextButton(
+                       onPressed: busy ? null : notifier.resetFlow,
+                       child: const Text('Use a different email'),
+                     ),
+                 ],
+               ),
+             ),
+           ),
+         ),
+       );
+     }
+
+     void _sendCode(AuthNotifier notifier) {
+       final email = _email.text.trim();
+       if (email.isNotEmpty) notifier.sendUserCode(email: email);
+     }
+
+     void _login(AuthNotifier notifier, String? email) {
+       final code = _code.text.trim();
+       if (code.isNotEmpty) notifier.loginWithCode(email: email ?? _email.text, code: code);
+     }
+   }
+   ```
+   `lib/pages/home_page.dart` — placeholder with the signed-in user and a logout button
+   (`ref.read(authProvider.notifier).logout()`; `ref.watch(currentUserProvider)` for the user).
+6. **Authenticated API calls** go through the SDK, never hand-built headers: use the SDK's
+   services/Dio setup, or `await SignedTokenProvider.instance.headers()` for custom requests
+   (empty map = signed out; on a 401 call `SignedTokenProvider.instance.clear()` and retry once).
+   Never use `Authorization: Bearer`, app passwords, or a per-app token store. For sync callers
+   such as `Image.network`, expose the headers through a Riverpod `FutureProvider`.
+7. **Verify the scaffold**: `flutter analyze` clean, and add a widget test that pumps `App`
+   inside a `ProviderScope` with `authProvider` overridden to an unauthenticated state and
+   checks the login page shows (use the phone-sized viewport from Stage 3, and mocks only in
+   `test/`). Do not call `main()` in tests — it needs a live server.
+8. **Register the app as a plugin descriptor.** Create `plugins/<APP-NAME>.json` (next to
+   `plugins/openedit.json`, same format; the filename is the project name):
+   ```json
+   {
+   	"repo": "<git url>",
+   	"branch": "main"
+   }
+   ```
+   `repo` is the app's git URL (the `origin` remote, https or ssh as in the other descriptors)
+   and `branch` is the branch the app tracks, normally `main`. The GitHub repo usually doesn't
+   exist yet at scaffold time: ask the user for the URL, or if they don't have one yet write
+   the expected `https://github.com/<owner>/<APP-NAME>.git` and tell them it is a placeholder.
+   Update the file as soon as the real remote is set (Stage 5). Do the same for
+   `plugins/eme-app-sdk.json` if it is missing:
+   `{"repo": "https://github.com/entermedia-community/eme-app-sdk.git", "branch": "main"}`.
+9. Do the Stage 5 first commit, then continue with Stage 1. Note that `plugins/<APP-NAME>` and
+   `plugins/eme-app-sdk` are each their own git repo; the eme-server repo ignores both.
 
 ## Stage 1: Plan the database tables (requires approval)
 
@@ -184,12 +430,16 @@ App creation can take several sessions to complete, so version-control the app f
      git remote add origin git@github.com:<owner>/<APP-NAME>.git   # or https URL
      git push -u origin main
      ```
+   - Keep `plugins/<APP-NAME>.json` in sync: set `repo` to the remote URL and `branch` to the
+     pushed branch (`main`).
    - Never hardcode credentials in the repo or in docs; they come from the `.env` only.
 
 ## Workflow checklist
 
 1. Name resolved to `eme-app-SHORTNAME`; uniqueness verified; project path
-   `plugins/<APP-NAME>` confirmed free.
+   `plugins/<APP-NAME>` confirmed free; `plugins/eme-app-sdk` cloned; project scaffolded with
+   `eme_app_sdk` path dependency (`../eme-app-sdk`), Riverpod, and the SDK-based login page;
+   `plugins/<APP-NAME>.json` descriptor (`repo`, `branch`) created.
 2. Table plan presented (reuse vs. new, all in mediadb), user approved, tables created and reloaded, field definitions compliant with the `mediadb-field-definitions` skill.
 3. Dashboard/backend details gathered, approved, built.
 4. Input screens confirmed with the user and built.
@@ -202,7 +452,10 @@ App creation can take several sessions to complete, so version-control the app f
 ## Gotchas
 
 - Never create the app outside `plugins/<APP-NAME>`; the deploy link and server conventions
-  assume that path.
+  assume that path, and the `../eme-app-sdk` path dependency assumes the SDK is its sibling.
+- Never write custom login, token storage or key handling: authentication is always
+  `eme_app_sdk` (`authProvider`, `SignedTokenProvider`). Never add mock/fallback data in `lib/`.
+- Never use another state manager than Riverpod.
 - Never add a database that isn't mediadb. All app data goes in mediadb tables and is reached
   through the `/site/mediadb/services` REST API (`mediadb-api` skill, auth per
   `mediadb-auth` skill) — no SQLite, no external DB, no flat files as storage.
