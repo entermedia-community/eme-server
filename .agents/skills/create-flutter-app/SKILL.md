@@ -72,6 +72,48 @@ folder, `plugins/eme-app-sdk`. All commands below run from `/home/entermedia/eme
    ```
    Then `flutter pub get`. If the SDK's `environment` Dart constraint is newer than the
    installed Flutter, report it to the user instead of editing the SDK.
+   **No `cupertino_icons`.** `flutter create` adds it; remove it from `dependencies`. Icons
+   are Phosphor (vendored, MIT) — see step 3b.
+   **Dio, not `http`.** All HTTP goes through Dio (the SDK's `DioUtil.dio` after
+   `DioUtil.init()`, which `eme_app_sdk` re-exports along with `Dio`, `FormData` and
+   `MultipartFile`). Do not add the `http` package. Use `FormData`/`MultipartFile` for uploads
+   and send the signed headers on every call with
+   `Options(headers: await SignedTokenProvider.instance.headers())` (the SDK's Dio only adds a
+   cookie manager, not the signature headers).
+3b. **Icons: Phosphor, vendored — never `cupertino_icons`, `phosphor_flutter` (it no longer
+   compiles) or ad-hoc icon packages.** Copy the generated code-point file and the fonts from
+   the datamanager app (reference: `lib/core/ph.dart` and `lib/core/icons.dart` in
+   https://github.com/entermedia-community/eme-app-datamanager):
+   ```bash
+   RAW=https://raw.githubusercontent.com/entermedia-community/eme-app-datamanager/main
+   mkdir -p lib/core assets/fonts/phosphor
+   curl -sfL $RAW/lib/core/ph.dart -o lib/core/ph.dart
+   for f in Phosphor.ttf Phosphor-Fill.ttf LICENSE; do
+     curl -sfL $RAW/assets/fonts/phosphor/$f -o assets/fonts/phosphor/$f
+   done
+   ```
+   Check each download succeeded and is non-empty (`ph.dart` is ~5700 lines, the `.ttf` files
+   ~450 KB). Declare the fonts in `pubspec.yaml` under `flutter:`:
+   ```yaml
+   flutter:
+     uses-material-design: true
+     fonts:
+       # Phosphor Icons (MIT), vendored because phosphor_flutter no longer compiles; see lib/core/ph.dart.
+       - family: PhosphorRegular
+         fonts:
+           - asset: assets/fonts/phosphor/Phosphor.ttf
+       - family: PhosphorFill
+         fonts:
+           - asset: assets/fonts/phosphor/Phosphor-Fill.ttf
+   ```
+   Use `Ph.userCircle` (regular) and `PhFill.userCircle` (filled) wherever the app needs an
+   icon; names match phosphoricons.com in camelCase. `import 'core/ph.dart';` — never
+   `Icons.*` or `CupertinoIcons.*` in new code. `ph.dart` also exports `phosphorIconMap`
+   (web name → regular/fill pair) for looking icons up by name from mediadb data; the
+   datamanager's `lib/core/icons.dart` shows a `phosphorIcon(name, filled:)` helper — copy only
+   that function, since the rest of the file depends on datamanager models. Don't edit `ph.dart`
+   by hand (it is generated); re-copy it from the datamanager to update.
+
 4. **Riverpod is the only state manager.** Wrap the app in `ProviderScope`; use `Notifier` /
    `AsyncNotifier` / `Provider` / `FutureProvider` for app state. `StateNotifier`,
    `StateNotifierProvider` and `StateProvider` come from `package:flutter_riverpod/legacy.dart`
@@ -84,6 +126,7 @@ folder, `plugins/eme-app-sdk`. All commands below run from `/home/entermedia/eme
    lib/config.dart          // server address
    lib/pages/login_page.dart
    lib/pages/home_page.dart // placeholder shown after sign-in; replaced in later stages
+   lib/core/ph.dart         // vendored Phosphor icons (step 3b)
    ```
    `lib/config.dart` — on web the app is served from the same server (`/site/<APP-NAME>/`), so
    default to the page origin; native builds pass `--dart-define=EME_SERVER=https://host`:
@@ -456,6 +499,9 @@ App creation can take several sessions to complete, so version-control the app f
 - Never write custom login, token storage or key handling: authentication is always
   `eme_app_sdk` (`authProvider`, `SignedTokenProvider`). Never add mock/fallback data in `lib/`.
 - Never use another state manager than Riverpod.
+- Never add the `http` package; use Dio (`DioUtil.dio` from `eme_app_sdk`).
+- Never use `cupertino_icons` / `CupertinoIcons` or `phosphor_flutter`; icons are the vendored
+  Phosphor `Ph` / `PhFill` classes from `lib/core/ph.dart`.
 - Never add a database that isn't mediadb. All app data goes in mediadb tables and is reached
   through the `/site/mediadb/services` REST API (`mediadb-api` skill, auth per
   `mediadb-auth` skill) — no SQLite, no external DB, no flat files as storage.
