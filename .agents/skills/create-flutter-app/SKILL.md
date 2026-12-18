@@ -66,6 +66,7 @@ folder, `plugins/eme-app-sdk`. All commands below run from `/home/entermedia/eme
    dependencies:
      flutter:
        sdk: flutter
+     material_ui: ^1.1.0
      flutter_riverpod: ^3.5.0
      eme_app_sdk:
        path: ../eme-app-sdk
@@ -76,10 +77,14 @@ folder, `plugins/eme-app-sdk`. All commands below run from `/home/entermedia/eme
    are Phosphor (vendored, MIT) — see step 3b.
    **Dio, not `http`.** All HTTP goes through Dio (the SDK's `DioUtil.dio` after
    `DioUtil.init()`, which `eme_app_sdk` re-exports along with `Dio`, `FormData` and
-   `MultipartFile`). Do not add the `http` package. Use `FormData`/`MultipartFile` for uploads
+   `MultipartFile`). Do not add the `http` package. `Options`/`ResponseType` are not re-exported, so add `dio: ^5.11.0` to `dependencies` when the app builds Dio requests itself. Use `FormData`/`MultipartFile` for uploads
    and send the signed headers on every call with
    `Options(headers: await SignedTokenProvider.instance.headers())` (the SDK's Dio only adds a
    cookie manager, not the signature headers).
+   **`material_ui`, not `package:flutter/material.dart`.** The Material import is deprecated:
+   write `import 'package:material_ui/material_ui.dart';` in every file (lib and test) that uses
+   Material widgets, and after `flutter create` replace the import in the generated
+   `lib/main.dart` and `test/widget_test.dart` (or delete those stock files).
 3b. **Icons: Phosphor, vendored — never `cupertino_icons`, `phosphor_flutter` (it no longer
    compiles) or ad-hoc icon packages.** Copy the generated code-point file and the fonts from
    the datamanager app (reference: `lib/core/ph.dart` and `lib/core/icons.dart` in
@@ -142,7 +147,7 @@ folder, `plugins/eme-app-sdk`. All commands below run from `/home/entermedia/eme
    `lib/main.dart`:
    ```dart
    import 'package:eme_app_sdk/eme_app_sdk.dart';
-   import 'package:flutter/material.dart';
+   import 'package:material_ui/material_ui.dart';
    import 'package:flutter_riverpod/flutter_riverpod.dart';
 
    import 'app.dart';
@@ -163,7 +168,7 @@ folder, `plugins/eme-app-sdk`. All commands below run from `/home/entermedia/eme
    `authenticating` while the stored session is being checked):
    ```dart
    import 'package:eme_app_sdk/eme_app_sdk.dart';
-   import 'package:flutter/material.dart';
+   import 'package:material_ui/material_ui.dart';
    import 'package:flutter_riverpod/flutter_riverpod.dart';
 
    import 'pages/home_page.dart';
@@ -196,7 +201,7 @@ folder, `plugins/eme-app-sdk`. All commands below run from `/home/entermedia/eme
    JSON) — the app never touches tokens or keys itself:
    ```dart
    import 'package:eme_app_sdk/eme_app_sdk.dart';
-   import 'package:flutter/material.dart';
+   import 'package:material_ui/material_ui.dart';
    import 'package:flutter_riverpod/flutter_riverpod.dart';
 
    class LoginPage extends ConsumerStatefulWidget {
@@ -499,6 +504,7 @@ App creation can take several sessions to complete, so version-control the app f
 - Never write custom login, token storage or key handling: authentication is always
   `eme_app_sdk` (`authProvider`, `SignedTokenProvider`). Never add mock/fallback data in `lib/`.
 - Never use another state manager than Riverpod.
+- Never import `package:flutter/material.dart` (deprecated); use `package:material_ui/material_ui.dart`.
 - Never add the `http` package; use Dio (`DioUtil.dio` from `eme_app_sdk`).
 - Never use `cupertino_icons` / `CupertinoIcons` or `phosphor_flutter`; icons are the vendored
   Phosphor `Ph` / `PhFill` classes from `lib/core/ph.dart`.
