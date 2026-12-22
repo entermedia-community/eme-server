@@ -48,6 +48,12 @@ if [[ ! $(sudo docker network ls | grep $DOCKERNETWORK) ]]; then
   sudo docker network create --subnet $DOCKERNETWORKBASE.0/16 $DOCKERNETWORK
 fi
 
+# Docker networking
+if [[ ! $(sudo docker network ls | grep $DOCKERNETWORK) ]]; then
+  sudo docker network create --subnet $DOCKERNETWORKBASE.0/16 $DOCKERNETWORK
+fi
+
+
 # TODO: support upgrading, start, stop and removing
 
 # Create custom scripts
@@ -67,6 +73,12 @@ set -e
 # Create the folder as the deploying user so it is not root-owned.
 mkdir -p "${SERVERHOME}/plugins/app-user-skills/workspaces"
 
+DNSSERVERS="--dns 1.1.1.1 --dns 8.8.8.8"
+# If tailscale is installed, prepend its MagicDNS resolver so the container can resolve tailnet names
+if command -v tailscale >/dev/null 2>&1; then
+  DNSSERVERS="--dns 100.100.100.100 $DNSSERVERS"
+fi
+
 # Run Create Docker Instance, add Mounted HotFolders as needed
 sudo docker run -t -d \
 	--restart unless-stopped \
@@ -74,7 +86,7 @@ sudo docker run -t -d \
 	`#-p 22$NODENUMBER:22` \
 	--ip $IP_ADDR \
 	--name $INSTANCE \
-	--dns 1.1.1.1 --dns 8.8.8.8 \
+	$DNSSERVERS \
 	--add-host=host.docker.internal:host-gateway \
 	--log-opt max-size=10m --log-opt max-file=10 \
 	--cap-add=SYS_PTRACE \
