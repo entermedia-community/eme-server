@@ -1,2 +1,0 @@
-qwen-audio-3.1-tts-plus
-qwen-audio-3.1-tts-plus-ginger-5984b265fbd34ea991baf875e149a0b9
